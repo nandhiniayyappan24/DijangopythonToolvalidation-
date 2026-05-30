@@ -21,29 +21,25 @@ def import_string(dotted_path):
     Import a dotted module path and return the module or attribute/class
     designated by the path. Raise ImportError if the import failed.
     """
-    try:
-        module = cached_import(dotted_path)
-    except ImportError as err:
-        # Attempt to load an attribute from a module
-        try:
-            module_path, class_name = dotted_path.rsplit(".", 1)
-        except ValueError:
-            # The supplied path contained no dots, so must be a module,
-            # and we've already failed to load.
-            raise err
-
+    if '.' not in dotted_path:
+        return cached_import(dotted_path)
+    else:
+        module_path, class_name = dotted_path.rsplit(".", 1)
         module = cached_import(module_path)
 
+        # attempt getattr first, which will return any named objects
+        # in a loaded module or a previously loaded submodule.
         try:
-            class_or_attr = getattr(module, class_name)
+            import_target = getattr(module, class_name)
         except AttributeError as err:
-            raise ImportError(
-                'Module "%s" does not define a "%s" attribute/class'
-                % (module_path, class_name)
-            ) from err
-
-        return class_or_attr
-    return module
+            try:
+               import_target = cached_import(dotted_path)
+            except ImportError:
+                raise ImportError(
+                    'Module "%s" does not define a "%s" attribute/class'
+                    % (module_path, class_name)
+                ) from None
+        return import_target
 
 
 def autodiscover_modules(*args, **kwargs):
