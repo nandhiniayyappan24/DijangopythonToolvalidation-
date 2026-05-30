@@ -139,9 +139,14 @@ class ModuleImportTests(SimpleTestCase):
         msg = 'Module "utils_tests" does not define a "unexistent" attribute'
         with self.assertRaisesMessage(ImportError, msg):
             import_string("utils_tests.unexistent")
+        msg = (
+            'Module "utils_tests.test_module" does not define a "unexistent" attribute'
+        )
+        with self.assertRaisesMessage(ImportError, msg):
+            import_string("utils_tests.test_module.unexistent")
 
     def test_import_string_objects_collision_handling(self):
-        collision_dotpath = 'utils_tests.test_module.collision.collider'
+        collision_dotpath = "utils_tests.test_module.collision.collider"
 
         # Assure without the collision module loaded, we get back
         # the str instance from within collision
@@ -153,7 +158,9 @@ class ModuleImportTests(SimpleTestCase):
         cls = import_string(collision_dotpath)
         self.assertEqual(mod, cls)
 
-        self.addCleanup(sys.modules.pop, 'utils_tests.test_module.collision.collider', None)
+        self.addCleanup(
+            sys.modules.pop, "utils_tests.test_module.collision.collider", None
+        )
 
     def test_import_string_unloaded_modules(self):
         module_dotpath = "utils_tests"

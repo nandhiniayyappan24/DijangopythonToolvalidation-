@@ -21,7 +21,7 @@ def import_string(dotted_path):
     Import a dotted module path and return the module or attribute/class
     designated by the path. Raise ImportError if the import failed.
     """
-    if '.' not in dotted_path:
+    if "." not in dotted_path:
         return cached_import(dotted_path)
     else:
         module_path, class_name = dotted_path.rsplit(".", 1)
@@ -31,9 +31,9 @@ def import_string(dotted_path):
         # in a loaded module or a previously loaded submodule.
         try:
             import_target = getattr(module, class_name)
-        except AttributeError as err:
+        except AttributeError:
             try:
-               import_target = cached_import(dotted_path)
+                import_target = cached_import(dotted_path)
             except ImportError:
                 raise ImportError(
                     'Module "%s" does not define a "%s" attribute/class'
