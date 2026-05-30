@@ -134,6 +134,8 @@ class ModuleImportTests(SimpleTestCase):
         self.assertEqual(cls, import_string)
 
         # Test exceptions raised
+        with self.assertRaises(ImportError):
+            import_string("does_not_exist")
         msg = 'Module "utils_tests" does not define a "unexistent" attribute'
         with self.assertRaisesMessage(ImportError, msg):
             import_string("utils_tests.unexistent")
