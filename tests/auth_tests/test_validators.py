@@ -15,7 +15,7 @@ from django.contrib.auth.password_validation import (
     password_validators_help_texts,
     validate_password,
 )
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.db import models
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import isolate_apps
@@ -51,10 +51,22 @@ class PasswordValidationTest(SimpleTestCase):
 
         self.assertEqual(get_password_validators([]), [])
 
-    def test_get_password_validators_custom_invalid(self):
+    def test_get_password_validators_custom_nonexistent(self):
+        validator_config = [{"NAME": "does.not.exist"}]
+        msg = (
+            "The module in NAME could not be imported: does.not.exist. "
+            "Check your AUTH_PASSWORD_VALIDATORS setting."
+        )
+        with self.assertRaisesMessage(ImproperlyConfigured, msg):
+            get_password_validators(validator_config)
+
+    def test_get_password_validators_custom_uncallable(self):
         validator_config = [{"NAME": "json.tool"}]
-        msg = "'module' object is not callable"
-        with self.assertRaisesMessage(TypeError, msg):
+        msg = (
+            "The configured validator in NAME is not callable: json.tool. "
+            "Check your AUTH_PASSWORD_VALIDATORS setting."
+        )
+        with self.assertRaisesMessage(ImproperlyConfigured, msg):
             get_password_validators(validator_config)
 
     def test_validate_password(self):
