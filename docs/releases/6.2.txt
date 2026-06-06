@@ -233,6 +233,10 @@ URLs
 Utilities
 ~~~~~~~~~
 
+* :func:`.utils.module_loading.import_string` now supports module imports.
+  Previously did not allow top-level module imports, and only worked for
+  submodules that had already been imported.
+
 * ...
 
 Validators
