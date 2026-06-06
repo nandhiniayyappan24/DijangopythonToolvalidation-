@@ -836,6 +836,37 @@ Functions for working with Python modules.
 
         from django.core.exceptions import ValidationError
 
+    .. warning::
+        If ``dotted_path`` can resolve to either an object inside a module or one of that
+        modules's submodules, the result of ``import_string`` will depend on if the 
+        submodule has been previously imported.
+
+        For example, given the module structure:
+
+        .. code-block:: text
+            a/
+              __init__.py   // contains an object named b
+              b/
+                __init__.py
+
+        A call to ``import_string`` with no previous imports like::
+
+            import_string("a.b")
+
+        will return the object ``b`` from within module ``a``'s ``__init__.py``.
+        While calls made after importing the submodule such as::
+
+            import a.b
+
+            import_string("a.b")
+
+        will return the submodule ``a.b``.
+
+
+    .. versionchanged:: 6.2
+
+        Support for importing modules was added. 
+
 ``django.utils.safestring``
 ===========================
 
