@@ -24,6 +24,12 @@ def import_string(dotted_path):
     if "." not in dotted_path:
         return cached_import(dotted_path)
     else:
+        # Force a consistent state by eagerly importing the entire dotted path.
+        try:
+            cached_import(dotted_path)
+        except ImportError:
+            pass
+
         module_path, class_name = dotted_path.rsplit(".", 1)
         module = cached_import(module_path)
 

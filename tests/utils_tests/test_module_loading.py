@@ -148,14 +148,10 @@ class ModuleImportTests(SimpleTestCase):
     def test_import_string_objects_collision_handling(self):
         collision_dotpath = "utils_tests.test_module.collision.collider"
 
-        # Assure without the collision module loaded, we get back
-        # the str instance from within collision
+        # Assure that when there is a name collision between __init__
+        # defined variables and submodules, we get back the submodule
         cls = import_string(collision_dotpath)
-        self.assertIsInstance(cls, str)
-
-        # coincidental import
         mod = import_module(collision_dotpath)
-        cls = import_string(collision_dotpath)
         self.assertEqual(mod, cls)
 
         self.addCleanup(
