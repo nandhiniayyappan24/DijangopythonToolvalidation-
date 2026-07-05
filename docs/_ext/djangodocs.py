@@ -106,19 +106,6 @@ class DjangoHTMLTranslator(HTMLTranslator):
     Django-specific reST to HTML tweaks.
     """
 
-    # Don't use border=1, which docutils does by default.
-    def visit_table(self, node):
-        self.context.append(self.compact_p)
-        self.compact_p = True
-        # Needed by Sphinx.
-        self._table_row_indices.append(0)
-        self.body.append(self.starttag(node, "table", CLASS="docutils"))
-
-    def depart_table(self, node):
-        self.compact_p = self.context.pop()
-        self._table_row_indices.pop()
-        self.body.append("</table>\n")
-
     def visit_desc_parameterlist(self, node):
         self.body.append("(")  # by default sphinx puts <big> around the "("
         self.optional_param_level = 0
@@ -221,9 +208,9 @@ def visit_console_html(self, node):
 <div class="console-block" id="console-block-%(id)s">
 <input class="c-tab-unix" id="c-tab-%(id)s-unix" type="radio" name="console-%(id)s" \
 checked>
-<label for="c-tab-%(id)s-unix" title="Linux/macOS">&#xf17c/&#xf179</label>
+<label for="c-tab-%(id)s-unix">Unix/macOS</label>
 <input class="c-tab-win" id="c-tab-%(id)s-win" type="radio" name="console-%(id)s">
-<label for="c-tab-%(id)s-win" title="Windows">&#xf17a</label>
+<label for="c-tab-%(id)s-win">Windows</label>
 <section class="c-content-unix" id="c-content-%(id)s-unix">\n""" % {"id": uid})
         try:
             self.visit_literal_block(node)
@@ -235,16 +222,13 @@ checked>
             '<section class="c-content-win" id="c-content-%(id)s-win">\n' % {"id": uid}
         )
         win_text = node["win_console_text"]
-        highlight_args = {"force": True}
-        linenos = node.get("linenos", False)
-
-        def warner(msg):
-            self.builder.warn(msg, (self.builder.current_docname, node.line))
-
-        highlighted = self.highlighter.highlight_block(
-            win_text, "doscon", warn=warner, linenos=linenos, **highlight_args
-        )
-        self.body.append(highlighted)
+        win_node = nodes.literal_block(win_text, win_text)
+        win_node.update_all_atts(node)
+        win_node["language"] = "doscon"
+        try:
+            self.visit_literal_block(win_node)
+        except nodes.SkipNode:
+            pass
         self.body.append("</section>\n")
         self.body.append("</div>\n")
         raise nodes.SkipNode
@@ -348,12 +332,8 @@ class ConsoleDirective(CodeBlock):
 
 
 def html_page_context_hook(app, pagename, templatename, context, doctree):
-    # Put a bool on the context used to render the template. It's used to
-    # control inclusion of console-tabs.css. This way it's included only from
-    # HTML files rendered from reST files where the ConsoleDirective is used.
-    context["include_console_assets"] = getattr(
-        doctree, "_console_directive_used_flag", False
-    )
+    if getattr(doctree, "_console_directive_used_flag", False):
+        app.add_css_file("console-tabs.css")
 
 
 def default_role_error(
