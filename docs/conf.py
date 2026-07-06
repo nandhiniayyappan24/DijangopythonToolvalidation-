@@ -204,12 +204,19 @@ suppress_warnings = ["app.add_directive", "epub.duplicated_toc_entry"]
 
 # The theme to use for HTML and HTML Help pages. See the documentation for
 # a list of builtin themes.
-html_theme = "djangodocs"
+html_theme = "pydata_sphinx_theme"
 
 # Theme options are theme-specific and customize the look and feel of a theme
 # further. For a list of options available for each theme, see the
 # documentation.
-# html_theme_options = {}
+html_theme_options = {
+    "header_links_before_dropdown": 3,  # Top nav (default 5).
+    "show_nav_level": 2,  # Left nav initially expanded (default 1).
+    "show_toc_level": 3,  # Right nav ("on this page"; default 2).
+    # Add genindex and py-modindex links below global toc in left nav.
+    # (And keep ad-placement hint for RTD preview builds.)
+    "primary_sidebar_end": ["indices.html", "sidebar-ethical-ads.html"],
+}
 
 # Add any paths that contain custom themes here, relative to this directory.
 html_theme_path = ["_theme"]
@@ -457,3 +464,7 @@ def version_github_linkcode_resolve(domain, info):
 
 
 linkcode_resolve = version_github_linkcode_resolve
+
+
+def setup(app):
+    app.add_css_file("custom.css")
