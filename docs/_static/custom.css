@@ -1,0 +1,13 @@
+:root, body {
+    /* Use Furo theme variables for console tabs */
+    --console-tabs-label-font-size: var(--font-size--small);
+    --console-tabs-label-color: var(--color-foreground-secondary);
+    --console-tabs-label-color-active: var(--color-foreground-primary);
+    --console-tabs-border-color: var(--color-background-border);
+    --console-tabs-border-color-active: var(--color-brand-content);
+}
+
+/* Remove Furo's margin above code blocks in console tabs */
+.console-block section > div:first-child {
+    margin-block-start: 0;
+}
