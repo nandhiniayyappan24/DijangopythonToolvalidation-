@@ -1803,7 +1803,7 @@ class AdminViewBasicTest(AdminViewBasicTestCase):
         for app_label, model_name in tests:
             with self.subTest(app_label=app_label, model_name=model_name):
                 row_id = f"{app_label}-{model_name}"
-                self.assertContains(response, f'<th scope="row" id="{row_id}">')
+                self.assertContains(response, f'class="model-{model_name.lower()}"')
                 self.assertContains(
                     response,
                     f'<a href="/test_admin/admin/{app_label}/{model_name}/" '

@@ -3,10 +3,10 @@
 {% if app_list %}
   {% for app in app_list %}
     <div class="app-{{ app.app_label }} module{% if app.app_url in request.path|urlencode %} current-app{% endif %}">
-      <table>
-        <caption>
+      <ul>
+        <h2>
           <a href="{{ app.app_url }}" class="section">{{ app.name }}</a>
-        </caption>
+        </h2>
         <thead class="visually-hidden">
           <tr>
             <th scope="col">{% translate 'Model name' %}</th>
@@ -43,7 +43,7 @@
             </tr>
           {% endwith %}
         {% endfor %}
-      </table>
+      </ul>
     </div>
   {% endfor %}
 {% else %}
