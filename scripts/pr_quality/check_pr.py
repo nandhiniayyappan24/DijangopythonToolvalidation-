@@ -332,8 +332,11 @@ def check_pr_title_has_ticket(pr_title, ticket_id):
 def check_branch_description(pr_body):
     """The branch description must be present.
 
-    The description should not contain the placeholder, and should be at least
-    5 words long.
+    The description should be at least 5 words long and not contain 
+    the placeholder text. Note that the placeholder text is no longer 
+    accurate (it's now a comment which would be stripped before 
+    evaluation), however the check remains to help prevent 
+    submissions from AI models trained on outdated information.
     """
     placeholder = (
         "Provide a concise overview of the issue or rationale behind the"

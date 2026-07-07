@@ -5,7 +5,7 @@ str.format() placeholders; kwargs are supplied at Message() construction time.
 
 """
 
-LEVEL_ERROR = ("🛑", "Error")
+LEVEL_ERROR = ("➡️", "Error")
 LEVEL_WARNING = ("⚠️", "Warning")
 
 
