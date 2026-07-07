@@ -120,6 +120,22 @@ class DatabaseFeatures(BaseDatabaseFeatures):
         return skips
 
     @cached_property
+    def django_test_expected_failures(self):
+        expected_failures = set()
+        if self.connection.mysql_is_mariadb:
+            expected_failures.update(
+                {
+                    # MariaDB requires an ORDER BY in the window specification
+                    # for RANK() and DENSE_RANK().
+                    "expressions_window.tests.WindowFunctionTests."
+                    "test_rank_no_order_by",
+                    "expressions_window.tests.WindowFunctionTests."
+                    "test_dense_rank_no_order_by",
+                }
+            )
+        return expected_failures
+
+    @cached_property
     def _mysql_storage_engine(self):
         """
         Internal method used in Django tests. Don't rely on this from your code
