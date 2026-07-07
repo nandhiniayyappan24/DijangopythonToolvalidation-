@@ -1,0 +1,21 @@
+:root {
+    /* Use pydata-sphinx-theme variables for console tabs */
+    --console-tabs-label-font-size: var(--pst-font-size-milli);
+    --console-tabs-label-color: var(--pst-color-text-muted);
+    --console-tabs-label-color-active: var(--pst-color-text-base);
+    --console-tabs-border-color: var(--pst-color-border-muted);
+    --console-tabs-border-color-active: var(--pst-color-primary);
+}
+
+/* Remove PST's margin above code blocks in console tabs */
+.console-block section div[class*="highlight-"] {
+    margin-block-start: 0;
+}
+
+
+.navbar-brand {
+    /* Wrap long Django version number */
+    flex-shrink: 1;
+    min-width: 10em;
+    white-space: normal;
+}
