@@ -1,6 +1,7 @@
 import ipaddress
 import re
 import types
+import warnings
 from datetime import datetime, timedelta
 from decimal import Decimal
 from unittest import TestCase, mock
@@ -33,7 +34,8 @@ from django.core.validators import (
     validate_slug,
     validate_unicode_slug,
 )
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, ignore_warnings
+from django.utils.deprecation import RemovedInDjango71Warning
 
 try:
     from PIL import Image  # noqa
@@ -751,6 +753,224 @@ class TestValidators(SimpleTestCase):
             ValidationError, '"djangoproject.com" has more than 16 characters.'
         ):
             v("djangoproject.com")
+
+
+class EmailValidatorTests(SimpleTestCase):
+    def test_invalid_domain_error(self):
+        with self.assertRaises(ValidationError) as cm:
+            EmailValidator()("local@invalid_domain")
+        self.assertEqual(cm.exception.code, "invalid")
+        self.assertEqual(
+            cm.exception.params,
+            {"value": "local@invalid_domain", "domain": "invalid_domain"},
+        )
+
+    def test_invalid_username_error(self):
+        with self.assertRaises(ValidationError) as cm:
+            EmailValidator()("not valid@example.com")
+        self.assertEqual(cm.exception.code, "invalid")
+        self.assertEqual(
+            cm.exception.params,
+            {"value": "not valid@example.com", "username": "not valid"},
+        )
+
+    def test_validate_domain_override(self):
+        class CustomEmailValidator(EmailValidator):
+            def validate_domain(self, domain, value):
+                return domain == "example.com"
+
+        validator = CustomEmailValidator()
+        self.assertIsNone(validator("local@example.com"))
+        with self.assertRaises(ValidationError):
+            validator("local@example.org")
+
+    def test_validate_username_override(self):
+        class CustomEmailValidator(EmailValidator):
+            def validate_username(self, username, value):
+                return username == "admin"
+
+        validator = CustomEmailValidator()
+        self.assertIsNone(validator("admin@example.com"))
+        with self.assertRaises(ValidationError):
+            validator("other@example.com")
+
+    def test_parse_address(self):
+        validator = EmailValidator()
+        username, domain = validator.parse_address("local@example.com")
+        self.assertEqual((username, domain), ("local", "example.com"))
+        # Unparseable or oversized values raise ValidationError.
+        for value in ["", "no-at-sign", "local@" + "d" * 320]:
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError):
+                    validator.parse_address(value)
+
+    def test_parse_address_override(self):
+        class CustomEmailValidator(EmailValidator):
+            def parse_address(self, value):
+                # Split on the first "@" instead of the last.
+                return value.split("@", 1)
+
+        with self.assertRaises(ValidationError) as cm:
+            CustomEmailValidator()("a@b@example.com")
+        self.assertEqual(cm.exception.params["domain"], "b@example.com")
+
+    def test_validate_domain_override_can_raise_custom_error(self):
+        class CustomEmailValidator(EmailValidator):
+            def validate_domain(self, domain, value):
+                if super().validate_domain(domain, value):
+                    return True
+                raise ValidationError(
+                    "%(domain)s is not allowed.",
+                    code="invalid_domain",
+                    params={"value": value, "domain": domain},
+                )
+
+        with self.assertRaises(ValidationError) as cm:
+            CustomEmailValidator()("local@invalid_domain")
+        self.assertEqual(cm.exception.messages, ["invalid_domain is not allowed."])
+        self.assertEqual(cm.exception.code, "invalid_domain")
+        self.assertEqual(
+            cm.exception.params,
+            {"value": "local@invalid_domain", "domain": "invalid_domain"},
+        )
+
+    def test_validate_username_override_can_raise_custom_error(self):
+        class CustomEmailValidator(EmailValidator):
+            def validate_username(self, username, value):
+                if super().validate_username(username, value):
+                    return True
+                raise ValidationError(
+                    "%(username)s is not a valid local part.",
+                    code="invalid_username",
+                    params={"value": value, "username": username},
+                )
+
+        with self.assertRaises(ValidationError) as cm:
+            CustomEmailValidator()("not valid@example.com")
+        self.assertEqual(
+            cm.exception.messages, ["not valid is not a valid local part."]
+        )
+        self.assertEqual(cm.exception.code, "invalid_username")
+        self.assertEqual(
+            cm.exception.params,
+            {"value": "not valid@example.com", "username": "not valid"},
+        )
+
+    def test_subclass_without_overrides(self):
+        class CustomEmailValidator(EmailValidator):
+            pass
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RemovedInDjango71Warning)
+            validator = CustomEmailValidator()
+            self.assertIsNone(validator("local@example.com"))
+            with self.assertRaises(ValidationError):
+                validator("local@invalid_domain")
+
+
+class EmailValidatorDeprecationTests(SimpleTestCase):
+    def test_legacy_validate_domain_part_override_warns(self):
+        class LegacyEmailValidator(EmailValidator):
+            def validate_domain_part(self, domain_part):
+                return domain_part == "example.com"
+
+        with self.assertWarnsMessage(
+            RemovedInDjango71Warning,
+            EmailValidator.validate_domain_part_deprecated_msg,
+        ):
+            LegacyEmailValidator()("local@example.com")
+
+    def test_legacy_validate_domain_part_override_with_super_warns_once(self):
+        # The override is detected by __call__ (one warning); the super() call
+        # reaches validate_domain_part() through EmailValidator's own dispatch,
+        # so its warning is suppressed instead of firing a second time.
+        class LegacyEmailValidator(EmailValidator):
+            def validate_domain_part(self, domain_part):
+                return super().validate_domain_part(domain_part)
+
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always")
+            LegacyEmailValidator()("local@example.com")
+        relevant = [w for w in recorded if w.category is RemovedInDjango71Warning]
+        self.assertEqual(len(relevant), 1)
+
+    @ignore_warnings(category=RemovedInDjango71Warning)
+    def test_legacy_validate_domain_part_override_is_honored(self):
+        class LegacyEmailValidator(EmailValidator):
+            def validate_domain_part(self, domain_part):
+                return domain_part == "example.com"
+
+        validator = LegacyEmailValidator()
+        self.assertIsNone(validator("local@example.com"))
+        with self.assertRaises(ValidationError):
+            validator("local@example.org")
+
+    def test_call_override_using_stock_validate_domain_part_warns(self):
+        # A subclass that overrides __call__ and calls the inherited
+        # validate_domain_part() should be warned that it is deprecated.
+        class CustomEmailValidator(EmailValidator):
+            def __call__(self, value):
+                user_part, domain_part = value.rsplit("@", 1)
+                if not self.validate_domain_part(domain_part):
+                    raise ValidationError(self.message, code=self.code)
+
+        with self.assertWarnsMessage(
+            RemovedInDjango71Warning,
+            EmailValidator.validate_domain_part_deprecated_msg,
+        ):
+            CustomEmailValidator()("local@example.com")
+
+    def test_validate_domain_part_direct_call_warns(self):
+        with self.assertWarnsMessage(
+            RemovedInDjango71Warning,
+            EmailValidator.validate_domain_part_deprecated_msg,
+        ):
+            EmailValidator().validate_domain_part("example.com")
+
+    @ignore_warnings(category=RemovedInDjango71Warning)
+    def test_legacy_validate_domain_part_override_with_super_is_honored(self):
+        class LegacyEmailValidator(EmailValidator):
+            def validate_domain_part(self, domain_part):
+                return (
+                    super().validate_domain_part(domain_part)
+                    and domain_part != "blocked.example.com"
+                )
+
+        validator = LegacyEmailValidator()
+        self.assertIsNone(validator("local@example.com"))
+        # Rejected by the subclass's extra check.
+        with self.assertRaises(ValidationError):
+            validator("local@blocked.example.com")
+        # Rejected by the inherited (super) check.
+        with self.assertRaises(ValidationError):
+            validator("local@invalid_domain")
+
+    @ignore_warnings(category=RemovedInDjango71Warning)
+    def test_override_both_prefers_legacy_validate_domain_part(self):
+        class CustomEmailValidator(EmailValidator):
+            def validate_domain(self, domain, value):
+                return True  # Would accept any domain.
+
+            def validate_domain_part(self, domain_part):
+                return domain_part == "example.com"
+
+        validator = CustomEmailValidator()
+        self.assertIsNone(validator("local@example.com"))
+        # validate_domain_part() takes precedence over validate_domain().
+        with self.assertRaises(ValidationError):
+            validator("local@example.org")
+
+    def test_allowlisted_domain_skips_validation_and_warning(self):
+        class LegacyEmailValidator(EmailValidator):
+            def validate_domain_part(self, domain_part):
+                return False  # Would reject any domain.
+
+        validator = LegacyEmailValidator(allowlist=["example.com"])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RemovedInDjango71Warning)
+            # The allowlisted domain bypasses the dispatch entirely, so the
+            # override is not consulted and no warning is emitted.
+            self.assertIsNone(validator("local@example.com"))
 
 
 class TestValidatorEquality(TestCase):

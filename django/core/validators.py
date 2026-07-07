@@ -1,16 +1,19 @@
 import ipaddress
 import math
 import re
+import warnings
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
 from django.utils.deconstruct import deconstructible
+from django.utils.deprecation import RemovedInDjango71Warning, warn_about_external_use
 from django.utils.http import MAX_URL_LENGTH
 from django.utils.ipv6 import is_valid_ipv6_address
 from django.utils.regex_helper import _lazy_re_compile
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext_lazy
+from django.utils.warnings import django_file_prefixes
 
 # These values, if given to validate(), will trigger the self.required check.
 EMPTY_VALUES = (None, "", [], (), {})
@@ -233,6 +236,12 @@ class EmailValidator:
     )
     domain_allowlist = ["localhost"]
 
+    # RemovedInDjango71Warning.
+    validate_domain_part_deprecated_msg = (
+        "EmailValidator.validate_domain_part() is deprecated. Use "
+        "validate_domain() instead."
+    )
+
     def __init__(self, message=None, code=None, allowlist=None):
         if message is not None:
             self.message = message
@@ -242,26 +251,55 @@ class EmailValidator:
             self.domain_allowlist = allowlist
 
     def __call__(self, value):
-        # The maximum length of an email is 320 characters per RFC 3696
-        # section 3.
+        username, domain = self.parse_address(value)
+
+        if not self.validate_username(username, value):
+            raise ValidationError(
+                self.message,
+                code=self.code,
+                params={"value": value, "username": username},
+            )
+
+        if domain not in self.domain_allowlist:
+            # RemovedInDjango71Warning: honor a legacy validate_domain_part()
+            # override. When the deprecation ends, replace this block with:
+            #     if domain not in self.domain_allowlist and not (
+            #         self.validate_domain(domain, value)
+            #     ):
+            #         raise ValidationError(...)
+            if (
+                self.validate_domain_part.__func__
+                is not EmailValidator.validate_domain_part
+            ):
+                warnings.warn(
+                    self.validate_domain_part_deprecated_msg,
+                    RemovedInDjango71Warning,
+                    skip_file_prefixes=django_file_prefixes(),
+                )
+                domain_valid = self.validate_domain_part(domain)
+            else:
+                domain_valid = self.validate_domain(domain, value)
+            if not domain_valid:
+                raise ValidationError(
+                    self.message,
+                    code=self.code,
+                    params={"value": value, "domain": domain},
+                )
+
+    def parse_address(self, value):
+        # The maximum length of an email is 320 chars per RFC 3696 section 3.
         if not value or "@" not in value or len(value) > 320:
             raise ValidationError(self.message, code=self.code, params={"value": value})
+        return value.rsplit("@", 1)
 
-        user_part, domain_part = value.rsplit("@", 1)
+    def validate_username(self, username, value):
+        return bool(self.user_regex.match(username))
 
-        if not self.user_regex.match(user_part):
-            raise ValidationError(self.message, code=self.code, params={"value": value})
-
-        if domain_part not in self.domain_allowlist and not self.validate_domain_part(
-            domain_part
-        ):
-            raise ValidationError(self.message, code=self.code, params={"value": value})
-
-    def validate_domain_part(self, domain_part):
-        if self.domain_regex.match(domain_part):
+    def validate_domain(self, domain, value):
+        if self.domain_regex.match(domain):
             return True
 
-        literal_match = self.literal_regex.match(domain_part)
+        literal_match = self.literal_regex.match(domain)
         if literal_match:
             ip_address = literal_match[1]
             try:
@@ -270,6 +308,17 @@ class EmailValidator:
             except ValidationError:
                 pass
         return False
+
+    # RemovedInDjango71Warning.
+    def validate_domain_part(self, domain_part):
+        # Warn external callers, except when reached through this class' own
+        # __call__() dispatch (e.g. a legacy override calling super()).
+        warn_about_external_use(
+            self.validate_domain_part_deprecated_msg,
+            RemovedInDjango71Warning,
+            skip_frames=1,
+        )
+        return self.validate_domain(domain_part, None)
 
     def __eq__(self, other):
         return (
