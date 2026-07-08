@@ -308,8 +308,8 @@ class Query(BaseExpression):
         self.alias_refcount = {}
         # alias_map is the most important data structure regarding joins.
         # It's used for recording which joins exist in the query and what
-        # types they are. The key is the alias of the joined table (possibly
-        # the table name) and the value is a Join-like object (see
+        # types they are. The key is the alias of the joined table or table
+        # expression and the value is a Join-like object (see
         # sql.datastructures.Join for more information).
         self.alias_map = {}
         # Whether to provide alias to columns during reference resolving.
@@ -332,11 +332,24 @@ class Query(BaseExpression):
 
     @property
     def output_field(self):
-        if len(self.select) == 1:
-            select = self.select[0]
-            return getattr(select, "target", None) or select.field
-        elif len(self.annotation_select) == 1:
-            return next(iter(self.annotation_select.values())).output_field
+        is_composite = False
+        if len(self.select) > 1:
+            is_composite = True
+        elif self.values_select and self.select:
+            is_composite = True
+        elif len(self.annotation_select) > 1:
+            is_composite = True
+
+        if not is_composite:
+            if len(self.annotation_select) == 1:
+                return next(iter(self.annotation_select.values())).output_field
+            return None
+
+        from django.db.models import CompositeField
+
+        return CompositeField.from_select(
+            self.select, self.values_select, self.annotation_select
+        )
 
     @cached_property
     def base_table(self):
@@ -2339,7 +2352,10 @@ class Query(BaseExpression):
                 if item == "?":
                     continue
                 item = item.removeprefix("-")
-                if item in self.annotations:
+                if (
+                    item in self.annotations
+                    or item.split(LOOKUP_SEP)[0] in self.annotations
+                ):
                     continue
                 if self.extra and item in self.extra:
                     continue
@@ -2623,6 +2639,8 @@ class Query(BaseExpression):
                                 f"Cannot select the '{f}' alias. Use annotate() "
                                 f"to promote it."
                             )
+                    elif f.split(LOOKUP_SEP, 1)[0] in self.annotations:
+                        selected[f] = self.resolve_ref(f)
                     else:
                         # Call `names_to_path` to ensure a FieldError including
                         # annotations about to be masked as valid choices if

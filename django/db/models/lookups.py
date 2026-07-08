@@ -379,7 +379,14 @@ class Exact(FieldGetDbPrepValueMixin, BuiltinLookup):
                     "The QuerySet value for an exact lookup must be limited to "
                     "one result using slicing."
                 )
-            lhs_len = len(self.lhs) if isinstance(self.lhs, (ColPairs, tuple)) else 1
+            if isinstance(self.lhs, (ColPairs, tuple)):
+                lhs_len = len(self.lhs)
+            elif getattr(
+                getattr(self.lhs, "output_field", None), "is_composite", False
+            ):
+                lhs_len = len(self.lhs.output_field)
+            else:
+                lhs_len = 1
             if (rhs_len := query._subquery_fields_len) != lhs_len:
                 raise ValueError(
                     f"The QuerySet value for the exact lookup must have {lhs_len} "
@@ -504,14 +511,34 @@ class In(FieldGetDbPrepValueIterableMixin, BuiltinLookup):
         from django.db.models.sql.query import Query  # avoid circular import
 
         if isinstance(self.rhs, Query):
-            lhs_len = len(self.lhs) if isinstance(self.lhs, (ColPairs, tuple)) else 1
-            if (rhs_len := self.rhs._subquery_fields_len) != lhs_len:
+            if isinstance(self.lhs, (ColPairs, tuple)):
+                lhs_len = len(self.lhs)
+            elif getattr(
+                getattr(self.lhs, "output_field", None), "is_composite", False
+            ):
+                lhs_len = len(self.lhs.output_field)
+            else:
+                lhs_len = 1
+            has_explicit_values = self.rhs.has_select_fields or bool(
+                getattr(self.rhs, "values_select", None)
+            )
+            if has_explicit_values and lhs_len > 1:
+                rhs_len = len(self.rhs.select) + sum(
+                    len(expr.targets) - 1
+                    for expr in self.rhs.select
+                    if isinstance(expr, ColPairs)
+                )
+            else:
+                rhs_len = self.rhs._subquery_fields_len
+            if rhs_len != lhs_len:
                 raise ValueError(
                     f"The QuerySet value for the 'in' lookup must have {lhs_len} "
                     f"selected fields (received {rhs_len})"
                 )
             self.rhs.clear_ordering(clear_default=True)
-            if not self.rhs.has_select_fields:
+            if not has_explicit_values or (
+                not self.rhs.has_select_fields and lhs_len == 1
+            ):
                 self.rhs.clear_select_clause()
                 self.rhs.add_fields(["pk"])
         return super().get_prep_lookup()

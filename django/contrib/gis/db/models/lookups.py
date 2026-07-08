@@ -65,9 +65,10 @@ class GISLookup(Lookup):
             rhs = self.rhs.resolve_expression(compiler.query)
         else:
             rhs = connection.ops.Adapter(self.rhs)
-        return connection.ops.get_geom_placeholder_sql(
-            self.lhs.output_field, rhs, compiler
-        )
+        field = self.lhs.output_field
+        if field and field.is_composite and field.has_one_field:
+            field = field.output_field_when_only_one_subfield
+        return connection.ops.get_geom_placeholder_sql(field, rhs, compiler)
 
     def get_rhs_op(self, connection, rhs):
         # Unlike BuiltinLookup, the GIS get_rhs_op() implementation should

@@ -188,6 +188,8 @@ class BaseExpression:
     # Does the expression possibly return more than one row?
     set_returning = False
     # Does the expression allow composite expressions?
+    is_composite = False
+    # Does the expression allow composite expressions in source_expressions?
     allows_composite_expressions = False
 
     def __init__(self, output_field=None):
@@ -305,18 +307,22 @@ class BaseExpression:
             for expr in c.get_source_expressions()
         ]
         if not self.allows_composite_expressions and any(
-            isinstance(expr, ColPairs) for expr in source_expressions
+            isinstance(expr, Expression) and expr.is_composite
+            for expr in source_expressions
         ):
             raise ValueError(
                 f"{self.__class__.__name__} expression does not support "
-                "composite primary keys."
+                "composite expressions."
             )
         c.set_source_expressions(source_expressions)
         return c
 
     @property
     def conditional(self):
-        return isinstance(self.output_field, fields.BooleanField)
+        condition = hasattr(self.output_field, "conditional") and isinstance(
+            self.output_field.conditional, fields.BooleanField
+        )
+        return condition or isinstance(self.output_field, fields.BooleanField)
 
     @property
     def field(self):
@@ -467,7 +473,13 @@ class BaseExpression:
 
     def get_source_fields(self):
         """Return the underlying field types used by this aggregate."""
-        return [e._output_field_or_none for e in self.get_source_expressions()]
+        fields = []
+        for e in self.get_source_expressions():
+            field = e._output_field_or_none
+            if field and field.is_composite and field.has_one_field:
+                field = field.output_field_when_only_one_subfield
+            fields.append(field)
+        return fields
 
     def asc(self, **kwargs):
         return OrderBy(self, **kwargs)
@@ -747,10 +759,16 @@ class CombinedExpression(SQLiteNumericMixin, Expression):
     def _resolve_output_field(self):
         # We avoid using super() here for reasons given in
         # Expression._resolve_output_field()
+        lhs_field = self.lhs._output_field_or_none
+        rhs_field = self.rhs._output_field_or_none
+        if lhs_field and lhs_field.is_composite and lhs_field.has_one_field:
+            lhs_field = lhs_field.output_field_when_only_one_subfield
+        if rhs_field and rhs_field.is_composite and rhs_field.has_one_field:
+            rhs_field = rhs_field.output_field_when_only_one_subfield
         combined_type = _resolve_combined_type(
             self.connector,
-            type(self.lhs._output_field_or_none),
-            type(self.rhs._output_field_or_none),
+            type(lhs_field),
+            type(rhs_field),
         )
         if combined_type is None:
             raise FieldError(
@@ -1388,6 +1406,8 @@ class Col(Expression):
 
 
 class ColPairs(Expression):
+    is_composite = True
+
     def __init__(self, alias, targets, sources, output_field):
         super().__init__(output_field=output_field)
         self.alias = alias
@@ -1483,6 +1503,82 @@ class Ref(Expression):
 
     def get_group_by_cols(self):
         return [self]
+
+
+class CompositeCol(Expression):
+    """
+    This represents a subfield of a CompositeField.
+
+    `info__email` creates a `CompositeCol` for `email`. Nested lookups
+    such as `info__user__email` create nested `CompositeCol`
+    expressions.
+
+    Since each `CompositeCol` stores only one lookup name, the nested
+    expressions are walked during SQL compilation to recover the complete
+    lookup path. If the source is a subquery, it is cloned and its SELECT
+    clause is rewritten to return only the requested subfield.
+    """
+
+    def __init__(self, lhs, lookup_name, output_field):
+        super().__init__(output_field=output_field)
+        self.lhs = lhs
+        self.lookup_name = lookup_name
+
+    def get_transform(self, name):
+        output_field = self.output_field
+        # traversal: info__user__email
+        if getattr(output_field, "is_relation", False) and output_field.related_model:
+            target_field = output_field.related_model._meta.get_field(name)
+            return functools.partial(
+                CompositeCol, lookup_name=name, output_field=target_field
+            )
+        return output_field.get_transform(name)
+
+    def _resolve_lookup_path(self):
+        """
+        Walk up through nested CompositeCol objects to
+        rebuild the original lookup.
+
+        For example:
+            info__user__email
+
+        becomes:
+            CompositeCol(
+                CompositeCol(query, "user", ...),
+                "email",
+                ...,
+            )
+
+        This method returns:
+        - ["user", "email"]
+        - the original left-hand side expression (usually the Query)
+        """
+        parts = []
+        current = self
+        while isinstance(current, CompositeCol):
+            parts.append(current.lookup_name)
+            current = current.lhs
+        parts.reverse()
+        return parts, current
+
+    def as_sql(self, compiler, connection):
+        """
+        Generate the SQL.
+        for example, if a subquery returns,
+        `values("user__email", "title")`
+
+        and the lookup is `info__user__email`
+
+        the subquery is cloned and its SELECT clause is rewrote to
+        `values("user__email")`
+
+        so only the requested subfield is returned.
+        """
+        parts, root_lhs = self._resolve_lookup_path()
+        full_lookup = LOOKUP_SEP.join(parts)
+        query = root_lhs.clone()
+        query.set_values([full_lookup])
+        return query.as_sql(compiler, connection)
 
 
 class ExpressionList(Func):
@@ -1851,9 +1947,9 @@ class Subquery(BaseExpression, Combinable):
                 self.output_field
             except AttributeError:
                 return resolved.query
-            if self.output_field and type(self.output_field) is not type(
-                resolved.query.output_field
-            ):
+            if self.output_field.is_composite and self.output_field.has_one_field:
+                return resolved
+            if type(self.output_field) is not type(resolved.query.output_field):
                 return ExpressionWrapper(resolved.query, output_field=self.output_field)
             return resolved.query
         return resolved
