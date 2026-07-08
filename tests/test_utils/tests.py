@@ -53,7 +53,11 @@ from django.test.utils import (
     teardown_test_environment,
 )
 from django.urls import NoReverseMatch, path, reverse, reverse_lazy
-from django.utils.deprecation import RemovedInDjango70Warning
+from django.utils.deprecation import (
+    RemovedAfterNextVersionWarning,
+    RemovedInDjango70Warning,
+    RemovedInNextVersionWarning,
+)
 from django.utils.html import VOID_ELEMENTS
 
 from .models import Car, Person, PossessedCar
@@ -1337,16 +1341,18 @@ class AssertWarnsMessageTests(SimpleTestCase):
             warnings.warn("Expected message", UserWarning)
 
     def test_context_manager_failure(self):
-        msg = "Expected message' not found in 'Unexpected message'"
+        msg = "No 'UserWarning' warning with message 'Expected message' was raised."
         with self.assertRaisesMessage(AssertionError, msg):
             with self.assertWarnsMessage(UserWarning, "Expected message"):
                 warnings.warn("Unexpected message", UserWarning)
 
     def test_callable(self):
         def func():
-            warnings.warn("Expected message", UserWarning)
+            pass
 
-        self.assertWarnsMessage(UserWarning, "Expected message", func)
+        msg = "No 'UserWarning' warning with message 'Expected message' was raised."
+        with self.assertRaisesMessage(AssertionError, msg):
+            self.assertWarnsMessage(UserWarning, "Expected message", func)
 
     def test_special_re_chars(self):
         def func1():
@@ -1354,6 +1360,63 @@ class AssertWarnsMessageTests(SimpleTestCase):
 
         with self.assertWarnsMessage(UserWarning, "[.*x+]y?"):
             func1()
+
+    def test_matches_regardless_the_order(self):
+        # RemovedInNextVersionWarning is always converted to error.
+        with self.assertRaisesMessage(RemovedInNextVersionWarning, "Unexpected"):
+            with self.assertWarnsMessage(RemovedInNextVersionWarning, "Expected"):
+
+                warnings.warn("Unexpected", RemovedInNextVersionWarning)
+                warnings.warn("Expected", RemovedInNextVersionWarning)
+
+        # With warning that raises no error
+        with self.assertWarnsMessage(DeprecationWarning, "Expected"):
+            warnings.warn("Unexpected", DeprecationWarning)
+            warnings.warn("Expected", DeprecationWarning)
+
+    def test_does_not_ignore_entire_category(self):
+        """
+        Non-matching same-category warnings are not swallowed but
+        raised/re-emitted.
+        """
+        # Since RemovedAfterNextVersionWarning is always converted to error
+        # we assert for it.
+        with (
+            self.assertRaisesMessage(RemovedAfterNextVersionWarning, "Unexpected"),
+            self.assertWarnsMessage(RemovedAfterNextVersionWarning, "Expected"),
+        ):
+            warnings.warn("Expected", RemovedAfterNextVersionWarning)
+            warnings.warn("Unexpected", RemovedAfterNextVersionWarning)
+
+    def test_does_not_ignore_entire_category_regardless_the_order(self):
+        with (
+            self.assertRaisesMessage(RemovedAfterNextVersionWarning, "Unexpected"),
+            self.assertWarnsMessage(RemovedAfterNextVersionWarning, "Expected"),
+        ):
+            warnings.warn("Unexpected", RemovedAfterNextVersionWarning)
+            warnings.warn("Expected", RemovedAfterNextVersionWarning)
+
+    def test_non_matching_warnings_are_reemitted(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            with self.assertWarnsMessage(RemovedInNextVersionWarning, "Expected"):
+                warnings.warn("Unexpected", RemovedInNextVersionWarning)
+                warnings.warn("Expected", RemovedInNextVersionWarning)
+
+        self.assertEqual(len(caught), 1)
+        self.assertEqual(str(caught[0].message), "Unexpected")
+        self.assertIs(caught[0].category, RemovedInNextVersionWarning)
+
+        # Different category warnings
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            with self.assertWarnsMessage(RemovedInNextVersionWarning, "Expected"):
+                warnings.warn("Unexpected", DeprecationWarning)
+                warnings.warn("Expected", RemovedInNextVersionWarning)
+
+        self.assertEqual(len(caught), 1)
+        self.assertEqual(str(caught[0].message), "Unexpected")
+        self.assertIs(caught[0].category, DeprecationWarning)
 
 
 class AssertFieldOutputTests(SimpleTestCase):

@@ -13,7 +13,7 @@ from django.db.models import (
 )
 from django.db.models.fields.json import KeyTransform
 from django.db.models.functions import Cast, Concat, LPad, Substr
-from django.test.utils import Approximate
+from django.test.utils import Approximate, ignore_warnings
 from django.utils import timezone
 from django.utils.deprecation import RemovedInDjango70Warning
 
@@ -570,11 +570,15 @@ class TestGeneralAggregate(PostgreSQLTestCase):
             "preserve the previous behavior."
         )
 
-        with self.assertWarnsMessage(RemovedInDjango70Warning, msg) as ctx:
-            values = AggregateTestModel.objects.aggregate(
-                stringagg=StringAgg("char_field", delimiter="'")
-            )
-            self.assertEqual(values, {"stringagg": "Foo1'Foo2'Foo4'Foo3"})
+        with ignore_warnings(
+            category=RemovedInDjango70Warning,
+            message="The PostgreSQL specific StringAgg function is deprecated",
+        ):
+            with self.assertWarnsMessage(RemovedInDjango70Warning, msg) as ctx:
+                values = AggregateTestModel.objects.aggregate(
+                    stringagg=StringAgg("char_field", delimiter="'")
+                )
+                self.assertEqual(values, {"stringagg": "Foo1'Foo2'Foo4'Foo3"})
         self.assertEqual(ctx.filename, __file__)
 
     def test_string_agg_deprecation(self):

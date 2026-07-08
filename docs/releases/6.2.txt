@@ -225,6 +225,11 @@ Tests
   :setting:`AUTHENTICATION_BACKENDS` not implementing ``(a)get_user()``, e.g.
   permission-only backends.
 
+* :meth:`~django.test.SimpleTestCase.assertWarnsMessage` checks now all
+  captured warnings for the expected message, instead of only the first one.
+  Non-matching warnings are now re-emitted, can be handled by their original
+  filters, rather than being silently swallowed.
+
 URLs
 ~~~~
 

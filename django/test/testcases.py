@@ -5,7 +5,9 @@ import pickle
 import posixpath
 import sys
 import threading
+import types
 import unittest
+import warnings
 from collections import Counter
 from contextlib import contextmanager
 from copy import copy, deepcopy
@@ -886,18 +888,59 @@ class SimpleTestCase(unittest.TestCase):
         )
 
     def assertWarnsMessage(self, expected_warning, expected_message, *args, **kwargs):
-        """
-        Same as assertRaisesMessage but for assertWarns() instead of
-        assertRaises().
-        """
-        return self._assertFooMessage(
-            self.assertWarns,
-            "warning",
-            expected_warning,
-            expected_message,
-            *args,
-            **kwargs,
+        # When no callable passed behaves as a context manager.
+        if not args:
+            return self._assertWarnsMessageContext(expected_warning, expected_message)
+
+        func, *func_args = args
+        with self._assertWarnsMessageContext(expected_warning, expected_message):
+            return func(*func_args, **kwargs)
+
+    @contextmanager
+    def _assertWarnsMessageContext(self, expected_warning, expected_message):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.filterwarnings("always")
+            # some tests use cm.warnings
+            result = types.SimpleNamespace(warnings=caught)
+            yield result
+
+        matching = tuple(
+            w
+            for w in caught
+            if issubclass(w.category, expected_warning)
+            and expected_message in str(w.message)
         )
+        non_matching = tuple(
+            w
+            for w in caught
+            if issubclass(w.category, expected_warning)
+            and expected_message not in str(w.message)
+        )
+        # We get all the warnings in caught not just from our category, when
+        # re-emitting have to re-emit as well too.
+        other_category = tuple(
+            w for w in caught if not issubclass(w.category, expected_warning)
+        )
+
+        if matching:
+            # some tests assert for those attrs
+            result.filename = matching[0].filename
+            result.lineno = matching[0].lineno
+            result.warning = matching[0]
+        else:
+            raise AssertionError(
+                f"No {expected_warning.__name__!r} warning with message "
+                f"{expected_message!r} was raised."
+            )
+
+        # re-emit warnings that weren't the match
+        for w in (*non_matching, *other_category):
+            warnings.warn_explicit(
+                message=w.message,
+                category=w.category,
+                filename=w.filename,
+                lineno=w.lineno,
+            )
 
     def assertFieldOutput(
         self,
